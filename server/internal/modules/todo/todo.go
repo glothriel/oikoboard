@@ -314,7 +314,27 @@ func (m Module) updateItem(c *gin.Context) {
 }
 
 func (m Module) deleteItem(c *gin.Context) {
-	m.delete(c, &Item{})
+	id, ok := core.ParamUUID(c, "id")
+	if !ok {
+		return
+	}
+	actor := core.ActorOf(c)
+	err := core.Write(c.Request.Context(), m.DB, actor, core.MutationID(c), func(tx *gorm.DB) error {
+		var item Item
+		if err := tx.Where("household_id = ? AND id = ?", actor.HouseholdID, id).First(&item).Error; err != nil {
+			return err
+		}
+		if err := notifyItemDeleted(tx, actor, item); err != nil {
+			return err
+		}
+		return tx.Where("household_id = ? AND id = ?", actor.HouseholdID, id).Delete(&Item{}).Error
+	})
+	if err != nil {
+		core.FailErr(c, err)
+		return
+	}
+	m.itemsChanged(actor.HouseholdID)
+	c.Status(http.StatusNoContent)
 }
 
 func (m Module) createComment(c *gin.Context) {

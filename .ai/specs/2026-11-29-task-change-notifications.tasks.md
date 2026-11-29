@@ -1,6 +1,6 @@
 # Tasks
 
-## [ ] T1: Server writes change entries for the assignee
+## [x] T1: Server writes change entries for the assignee
 **Goal:** Completing, reopening, deleting or editing a task by someone else notifies its assignee through the inbox.
 **Acceptance criteria:**
 - Entries for complete, reopen, delete, edit reach the assignee only, never the actor, with `kind` `reply` and `change` set (R1-R5).

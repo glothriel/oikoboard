@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"reflect"
 	"regexp"
 	"slices"
 	"time"
@@ -17,17 +18,20 @@ import (
 
 // InboxEntry is one thing in a member's inbox (see migration 00014).
 type InboxEntry struct {
-	ID          uuid.UUID  `json:"id" gorm:"type:uuid;primaryKey"`
-	HouseholdID uuid.UUID  `json:"household_id"`
-	MemberID    uuid.UUID  `json:"member_id"`
-	Kind        string     `json:"kind"`
-	ListID      uuid.UUID  `json:"list_id"`
-	ItemID      *uuid.UUID `json:"item_id"`
-	CommentID   *uuid.UUID `json:"comment_id"`
-	ActorID     *uuid.UUID `json:"actor_id"`
-	Title       string     `json:"title"`
-	Excerpt     string     `json:"excerpt"`
-	ReadAt      *time.Time `json:"read_at"`
+	ID          uuid.UUID `json:"id" gorm:"type:uuid;primaryKey"`
+	HouseholdID uuid.UUID `json:"household_id"`
+	MemberID    uuid.UUID `json:"member_id"`
+	Kind        string    `json:"kind"`
+	// Change: set on a "reply" entry about someone changing the member's task
+	// (see migration 00023); null otherwise.
+	Change    *string    `json:"change"`
+	ListID    uuid.UUID  `json:"list_id"`
+	ItemID    *uuid.UUID `json:"item_id"`
+	CommentID *uuid.UUID `json:"comment_id"`
+	ActorID   *uuid.UUID `json:"actor_id"`
+	Title     string     `json:"title"`
+	Excerpt   string     `json:"excerpt"`
+	ReadAt    *time.Time `json:"read_at"`
 	// Recurring: made by a recurring task template (no human actor).
 	Recurring bool      `json:"recurring"`
 	CreatedAt time.Time `json:"created_at"`
@@ -44,6 +48,11 @@ const (
 	kindReply     = "reply"
 	kindAssigned  = "assigned"
 	kindRecurring = "recurring"
+
+	changeCompleted = "completed"
+	changeReopened  = "reopened"
+	changeDeleted   = "deleted"
+	changeEdited    = "edited"
 
 	inboxSnapshotLimit = 100
 	excerptRunes       = 280
@@ -64,24 +73,47 @@ func mentionedIDs(text string) []uuid.UUID {
 }
 
 // notices collects the inbox rows of one write: at most one per member, the
-// most specific kind wins.
+// most specific kind wins. A change (completed, edited...) is carried by a
+// "reply" entry.
 type notices struct {
-	order []uuid.UUID
-	kinds map[uuid.UUID]string
+	order   []uuid.UUID
+	kinds   map[uuid.UUID]string
+	changes map[uuid.UUID]string
 }
 
-var kindRank = map[string]int{kindAssigned: 3, kindMention: 2, kindReply: 1}
+// noticeRank orders what one member can be told about at once: assignment,
+// then completed/reopened/deleted, then mention, then edited, then a reply.
+func noticeRank(kind, change string) int {
+	switch {
+	case kind == kindAssigned:
+		return 5
+	case change == changeCompleted || change == changeReopened || change == changeDeleted:
+		return 4
+	case kind == kindMention:
+		return 3
+	case change == changeEdited:
+		return 2
+	}
+	return 1
+}
 
-func (n *notices) add(member uuid.UUID, kind string) {
+func (n *notices) add(member uuid.UUID, kind string) { n.put(member, kind, "") }
+
+// addChange notifies member that their task changed.
+func (n *notices) addChange(member uuid.UUID, change string) { n.put(member, kindReply, change) }
+
+func (n *notices) put(member uuid.UUID, kind, change string) {
 	if n.kinds == nil {
 		n.kinds = map[uuid.UUID]string{}
+		n.changes = map[uuid.UUID]string{}
 	}
 	prev, ok := n.kinds[member]
 	if !ok {
 		n.order = append(n.order, member)
 	}
-	if !ok || kindRank[kind] > kindRank[prev] {
+	if !ok || noticeRank(kind, change) > noticeRank(prev, n.changes[member]) {
 		n.kinds[member] = kind
+		n.changes[member] = change
 	}
 }
 
@@ -137,6 +169,9 @@ func (n *notices) save(tx *gorm.DB, actor core.Actor, e InboxEntry) error {
 		r.HouseholdID = actor.HouseholdID
 		r.MemberID = m
 		r.Kind = n.kinds[m]
+		if c := n.changes[m]; c != "" {
+			r.Change = &c
+		}
 		if actor.MemberID != uuid.Nil {
 			r.ActorID = &actor.MemberID
 		}
@@ -169,17 +204,51 @@ func notifyComment(tx *gorm.DB, actor core.Actor, cm Comment) error {
 	})
 }
 
-// notifyItem: a task got an assignee or new mentions in its description.
-// before is the zero Item for a new task.
+// itemChange: what the before-assignee should be told about an update, or "".
+// Only a done flip or an edit of title, description, due, due time, assignee
+// or list counts; position and keep_forever don't.
+func itemChange(before, after Item) string {
+	switch {
+	case !before.Done && after.Done:
+		return changeCompleted
+	case before.Done && !after.Done:
+		return changeReopened
+	case before.Title != after.Title, before.Description != after.Description,
+		!reflect.DeepEqual(before.Due, after.Due), !reflect.DeepEqual(before.DueTime, after.DueTime),
+		!reflect.DeepEqual(before.AssigneeID, after.AssigneeID), before.ListID != after.ListID:
+		return changeEdited
+	}
+	return ""
+}
+
+// notifyItem: a task got an assignee or new mentions in its description, or
+// its assignee is told about a change. before is the zero Item for a new task.
 func notifyItem(tx *gorm.DB, actor core.Actor, before, after Item) error {
 	var n notices
 	if after.AssigneeID != nil && (before.AssigneeID == nil || *before.AssigneeID != *after.AssigneeID) {
 		n.add(*after.AssigneeID, kindAssigned)
 	}
+	if before.ID != uuid.Nil && before.AssigneeID != nil {
+		if change := itemChange(before, after); change != "" {
+			n.addChange(*before.AssigneeID, change)
+		}
+	}
 	if err := n.mentions(tx, actor.HouseholdID, after.Description, before.Description); err != nil {
 		return err
 	}
 	return n.save(tx, actor, InboxEntry{ListID: after.ListID, ItemID: &after.ID, Title: after.Title})
+}
+
+// notifyItemDeleted tells the assignee a task is about to be deleted. Call it
+// before the delete; the entry has no item_id, as the foreign key would
+// cascade-delete it with the task.
+func notifyItemDeleted(tx *gorm.DB, actor core.Actor, item Item) error {
+	if item.AssigneeID == nil {
+		return nil
+	}
+	var n notices
+	n.addChange(*item.AssigneeID, changeDeleted)
+	return n.save(tx, actor, InboxEntry{ListID: item.ListID, Title: item.Title})
 }
 
 // notifyList: new mentions in a list's description.
