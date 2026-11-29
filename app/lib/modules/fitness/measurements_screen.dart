@@ -159,7 +159,7 @@ class _State extends ConsumerState<MeasurementsScreen> {
                         ),
                       ),
                       const SizedBox(height: 8),
-                      for (final m in all) _row(context, m, family, fmt),
+                      for (final m in mine) _row(context, m, family, fmt),
                     ],
                   ),
           ),

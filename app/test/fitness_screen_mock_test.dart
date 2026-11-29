@@ -75,7 +75,33 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(TrendChart), findsOneWidget);
     expect(find.text('83.5 kg'), findsOneWidget);
-    expect(find.text('61.2 kg'), findsOneWidget); // the household list
+    expect(find.text('61.2 kg'), findsNothing); // another member's row
+
+    // Switching the chip switches the rows; a member with none shows no rows.
+    final chips = find.byType(ChoiceChip);
+    final names = [
+      for (final c in tester.widgetList<ChoiceChip>(chips))
+        ((c.label) as Text).data!,
+    ];
+    final mama = names.indexOf('Mama');
+    expect(mama, isNonNegative);
+    await tester.tap(chips.at(mama));
+    await tester.pumpAndSettle();
+    expect(find.text('61.2 kg'), findsOneWidget);
+    expect(find.text('83.5 kg'), findsNothing);
+    final other = [
+      for (var i = 0; i < names.length; i++)
+        if (names[i] != 'Mama' && names[i] != 'Tata') i,
+    ];
+    if (other.isNotEmpty) {
+      await tester.tap(chips.at(other.first));
+      await tester.pumpAndSettle();
+      expect(find.byType(ListTile), findsNothing);
+      expect(find.byType(TrendChart), findsOneWidget);
+    }
+    await tester.tap(chips.at(names.indexOf('Tata')));
+    await tester.pumpAndSettle();
+    expect(find.text('83.5 kg'), findsOneWidget);
 
     // Add a weight by hand.
     await tester.tap(find.byTooltip('Dodaj pomiar'));

@@ -1,6 +1,6 @@
 # Tasks
 
-## [ ] T1: Filter the measurements history by selected member
+## [x] T1: Filter the measurements history by selected member
 **Goal:** The history list shows only the selected member's measurements.
 **Acceptance criteria:**
 - Rows list only measurements of the selected chip's member; switching chips changes the rows (R1, R2).
