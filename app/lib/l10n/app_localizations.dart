@@ -1502,6 +1502,30 @@ abstract class AppLocalizations {
   /// **'{name} assigned you “{title}”'**
   String todoInboxAssigned(String name, String title);
 
+  /// No description provided for @todoInboxCompleted.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} completed “{title}”'**
+  String todoInboxCompleted(String name, String title);
+
+  /// No description provided for @todoInboxReopened.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} reopened “{title}”'**
+  String todoInboxReopened(String name, String title);
+
+  /// No description provided for @todoInboxDeleted.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} deleted “{title}”'**
+  String todoInboxDeleted(String name, String title);
+
+  /// No description provided for @todoInboxEdited.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} changed “{title}”'**
+  String todoInboxEdited(String name, String title);
+
   /// No description provided for @searchTooltip.
   ///
   /// In en, this message translates to:

@@ -129,3 +129,102 @@ func TestTodoInbox(t *testing.T) {
 		t.Fatalf("after comment delete: %+v", in)
 	}
 }
+
+func TestTodoInboxChanges(t *testing.T) {
+	e := setup(t)
+	tata := e.newFamily("Kowalscy")
+	mama := e.login("Kowalscy", "Mama")
+	tataID := e.memberID("Kowalscy", "Tata")
+	mamaID := e.memberID("Kowalscy", "Mama")
+	olaID := e.memberID("Kowalscy", "Ola")
+
+	_, lists := tata.view("todo.lists", nil)
+	list := lists["todo_lists"][0]["id"]
+	newItem := func(c *client, body map[string]any) string {
+		var it struct{ ID string }
+		body["list_id"] = list
+		c.do("POST", "/todo/items", body, &it)
+		return it.ID
+	}
+	// changes of mama's inbox, newest first, ignoring the assignment entries
+	changes := func() []string {
+		var out []string
+		for _, r := range mama.inbox(mamaID) {
+			if r["kind"] == "assigned" {
+				continue
+			}
+			c, _ := r["change"].(string)
+			out = append(out, c)
+		}
+		return out
+	}
+	last := func() map[string]any {
+		in := mama.inbox(mamaID)
+		if len(in) == 0 {
+			t.Fatal("empty inbox")
+		}
+		return in[0]
+	}
+
+	id := newItem(tata, map[string]any{"title": "Paszport", "assignee_id": mamaID})
+
+	// Complete, reopen: entries of kind reply with a change, from the actor.
+	tata.do("PATCH", "/todo/items/"+id, map[string]any{"done": true}, nil)
+	if r := last(); r["kind"] != "reply" || r["change"] != "completed" || r["actor_id"] != tataID || r["item_id"] != id {
+		t.Fatalf("completed: %+v", r)
+	}
+	tata.do("PATCH", "/todo/items/"+id, map[string]any{"done": false}, nil)
+	if r := last(); r["change"] != "reopened" {
+		t.Fatalf("reopened: %+v", r)
+	}
+	tata.do("PATCH", "/todo/items/"+id, map[string]any{"title": "Paszport 2"}, nil)
+	if r := last(); r["kind"] != "reply" || r["change"] != "edited" || r["title"] != "Paszport 2" {
+		t.Fatalf("edited: %+v", r)
+	}
+
+	// Position and keep_forever don't notify.
+	n := len(mama.inbox(mamaID))
+	tata.do("PATCH", "/todo/items/"+id, map[string]any{"position": 5}, nil)
+	tata.do("PATCH", "/todo/items/"+id, map[string]any{"keep_forever": true}, nil)
+	if got := len(mama.inbox(mamaID)); got != n {
+		t.Fatalf("position/keep_forever wrote entries: %d -> %d", n, got)
+	}
+
+	// Title and done together: one entry, completed wins.
+	tata.do("PATCH", "/todo/items/"+id, map[string]any{"title": "Paszport 3", "done": true}, nil)
+	if got := len(mama.inbox(mamaID)); got != n+1 || last()["change"] != "completed" {
+		t.Fatalf("title+done: %+v", mama.inbox(mamaID))
+	}
+
+	// The assignee's own changes notify nobody.
+	n = len(mama.inbox(mamaID))
+	mama.do("PATCH", "/todo/items/"+id, map[string]any{"done": false, "title": "Mine"}, nil)
+	if got := len(mama.inbox(mamaID)); got != n {
+		t.Fatalf("own change notified: %+v", mama.inbox(mamaID))
+	}
+
+	// An unassigned task notifies nobody.
+	free := newItem(tata, map[string]any{"title": "Free"})
+	tata.do("PATCH", "/todo/items/"+free, map[string]any{"done": true, "title": "Free 2"}, nil)
+	tata.do("DELETE", "/todo/items/"+free, nil, nil)
+	if got := len(mama.inbox(mamaID)); got != n {
+		t.Fatalf("unassigned task notified: %+v", mama.inbox(mamaID))
+	}
+
+	// Reassigning: the old assignee hears "edited", the new one "assigned".
+	tata.do("PATCH", "/todo/items/"+id, map[string]any{"assignee_id": olaID}, nil)
+	if r := last(); r["change"] != "edited" {
+		t.Fatalf("old assignee: %+v", r)
+	}
+	ola := e.login("Kowalscy", "Ola")
+	if in := ola.inbox(olaID); len(in) != 1 || in[0]["kind"] != "assigned" || in[0]["change"] != nil {
+		t.Fatalf("new assignee: %+v", in)
+	}
+
+	// Deleting: the entry survives with a null item_id and opens the list.
+	id2 := newItem(tata, map[string]any{"title": "Bye", "assignee_id": mamaID})
+	tata.do("DELETE", "/todo/items/"+id2, nil, nil)
+	if r := last(); r["kind"] != "reply" || r["change"] != "deleted" || r["item_id"] != nil || r["list_id"] != list || r["title"] != "Bye" {
+		t.Fatalf("deleted: %+v (%v)", r, changes())
+	}
+}

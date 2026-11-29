@@ -550,6 +550,50 @@
       }
     }
   },
+  "todoInboxCompleted": "{name} completed “{title}”",
+  "@todoInboxCompleted": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "todoInboxReopened": "{name} reopened “{title}”",
+  "@todoInboxReopened": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "todoInboxDeleted": "{name} deleted “{title}”",
+  "@todoInboxDeleted": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "todoInboxEdited": "{name} changed “{title}”",
+  "@todoInboxEdited": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "title": {
+        "type": "String"
+      }
+    }
+  },
   "searchTooltip": "Search",
   "searchHint": "Search tasks, lists and events",
   "searchNothingFound": "Nothing found",
