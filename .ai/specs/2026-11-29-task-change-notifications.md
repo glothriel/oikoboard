@@ -16,6 +16,7 @@ A member gets an in-app notification (an inbox entry) when another household mem
 
 ## UI
 - Todo inbox sheet (app bar inbox): four new entry wordings; layout unchanged.
+- Mockup: prototype on branch `centurion-mockups/issue-93`.
 
 ## Backward compatibility
 Older apps parse `kind` strictly (`InboxKind.values.byName`) and would fail on a new kind value, so new entries keep `kind` = `reply` and carry a new nullable `change` column (migration, additive, existing rows stay null). Old apps show these entries as a generic reply; new apps word them by `change`. Same pattern as `recurring` (migration 18).

@@ -21,6 +21,7 @@
 - Tapping a deleted-task entry opens its list; unknown `change` values fall back to the reply wording instead of failing (R7).
 - Mock `updateItem`/`deleteItem` write the same entries for the previous assignee when the actor differs, never for the actor.
 **Changes:**
+- Mockup: `centurion-mockups/issue-93` — reuse `InboxChange`/`InboxEntry.change` in `models.dart`, the tile switch in `inbox.dart`, the four l10n keys in both ARBs; its seed rows in `todo_module.dart` are demo data only.
 - `app/lib/modules/todo/models.dart` — `enum InboxChange { completed, reopened, deleted, edited }`; `InboxEntry.change` parsed leniently from `change` (unknown or null = null).
 - `app/lib/modules/todo/inbox.dart` — `_InboxTile` text switches on `entry.change` first, then `recurring`/`kind`.
 - `app/lib/l10n/app_en.arb`, `app_pl.arb` — keys `todoInboxCompleted`, `todoInboxReopened`, `todoInboxDeleted`, `todoInboxEdited`, with `name` and `title` placeholders; regenerate l10n.
