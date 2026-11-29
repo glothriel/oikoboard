@@ -579,6 +579,10 @@ class MockTodoRepository implements TodoRepository {
     if (updated.assigneeId case final a? when a != item.assigneeId) {
       n.add(a, InboxKind.assigned);
     }
+    if (item.assigneeId case final before?) {
+      final change = _itemChange(item, updated);
+      if (change != null) n.addChange(before, change);
+    }
     await _notify(
       n,
       listId: updated.listId,
@@ -601,6 +605,14 @@ class MockTodoRepository implements TodoRepository {
     await _deleteAttachments((a) => a['item_id'] == id);
     await _deleteInbox((e) => e['item_id'] == id);
     await store.delete(itemsEntity, id, actorId: actorId);
+    if (item.assigneeId case final a?) {
+      // after the cleanup above, so it survives the delete (null item_id)
+      await _notify(
+        _Notices()..addChange(a, InboxChange.deleted),
+        listId: item.listId,
+        title: item.title,
+      );
+    }
   }
 
   @override
@@ -762,6 +774,7 @@ class MockTodoRepository implements TodoRepository {
         'id': uuid.v4(),
         'member_id': member,
         'kind': kind.name,
+        'change': n.changes[member]?.name,
         'list_id': listId,
         'item_id': itemId,
         'comment_id': commentId,
@@ -776,20 +789,36 @@ class MockTodoRepository implements TodoRepository {
 }
 
 /// Who gets an inbox entry about one write: one per member, the most
-/// specific kind wins (as on the server).
+/// specific kind wins (as on the server). A change (completed, edited...) is
+/// carried by a `reply` entry.
 class _Notices {
   final kinds = <String, InboxKind>{};
+  final changes = <String, InboxChange>{};
 
-  static const _rank = {
-    InboxKind.reply: 1,
-    InboxKind.mention: 2,
-    InboxKind.assigned: 3,
-  };
-
-  void add(String member, InboxKind kind) {
-    final prev = kinds[member];
-    if (prev == null || _rank[kind]! > _rank[prev]!) kinds[member] = kind;
+  /// assigned, then completed/reopened/deleted, then mention, then edited,
+  /// then a plain reply.
+  static int _rank(InboxKind kind, InboxChange? change) {
+    if (kind == InboxKind.assigned) return 5;
+    if (change != null && change != InboxChange.edited) return 4;
+    if (kind == InboxKind.mention) return 3;
+    if (change == InboxChange.edited) return 2;
+    return 1;
   }
+
+  void add(String member, InboxKind kind, [InboxChange? change]) {
+    final prev = kinds[member];
+    if (prev == null || _rank(kind, change) > _rank(prev, changes[member])) {
+      kinds[member] = kind;
+      if (change == null) {
+        changes.remove(member);
+      } else {
+        changes[member] = change;
+      }
+    }
+  }
+
+  void addChange(String member, InboxChange change) =>
+      add(member, InboxKind.reply, change);
 
   /// Members newly mentioned in [text] (not already in [before]).
   void mentions(String text, [String before = '']) {
@@ -798,6 +827,22 @@ class _Notices {
       if (!old.contains(id)) add(id, InboxKind.mention);
     }
   }
+}
+
+/// What the task's assignee should be told about an update, or null: a done
+/// flip or an edit of title, description, due, due time, assignee or list.
+InboxChange? _itemChange(TodoItem before, TodoItem after) {
+  if (!before.done && after.done) return InboxChange.completed;
+  if (before.done && !after.done) return InboxChange.reopened;
+  if (before.title != after.title ||
+      before.description != after.description ||
+      before.due != after.due ||
+      before.dueTime != after.dueTime ||
+      before.assigneeId != after.assigneeId ||
+      before.listId != after.listId) {
+    return InboxChange.edited;
+  }
+  return null;
 }
 
 /// Moves `open[from]` to index [to] of the list without it, by giving it a

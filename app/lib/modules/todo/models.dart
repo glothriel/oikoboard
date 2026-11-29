@@ -296,6 +296,9 @@ class TodoAttachment {
 
 enum InboxKind { mention, reply, assigned }
 
+/// What someone did to a task assigned to the member (kind stays `reply`).
+enum InboxChange { completed, reopened, deleted, edited }
+
 /// One thing in the signed-in member's inbox (the server's `todo_inbox`).
 class InboxEntry {
   const InboxEntry({
@@ -310,10 +313,14 @@ class InboxEntry {
     this.excerpt = '',
     this.readAt,
     this.recurring = false,
+    this.change,
   });
 
   final String id;
   final InboxKind kind;
+
+  /// Null for the older kinds and for values this app does not know.
+  final InboxChange? change;
   final String listId;
 
   /// Null: a mention in the list's description.
@@ -342,6 +349,7 @@ class InboxEntry {
     commentId: j['comment_id'] as String?,
     actorId: j['actor_id'] as String?,
     recurring: j['recurring'] as bool? ?? false,
+    change: InboxChange.values.asNameMap()[j['change']],
     title: j['title'] as String,
     excerpt: (j['excerpt'] as String?) ?? '',
     createdAt: fromApiTime(j['created_at'])!,

@@ -849,6 +849,26 @@ class AppLocalizationsPl extends AppLocalizations {
   }
 
   @override
+  String todoInboxCompleted(String name, String title) {
+    return '$name kończy „$title”';
+  }
+
+  @override
+  String todoInboxReopened(String name, String title) {
+    return '$name wznawia „$title”';
+  }
+
+  @override
+  String todoInboxDeleted(String name, String title) {
+    return '$name usuwa „$title”';
+  }
+
+  @override
+  String todoInboxEdited(String name, String title) {
+    return '$name zmienia „$title”';
+  }
+
+  @override
   String get searchTooltip => 'Szukaj';
 
   @override
