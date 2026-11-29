@@ -85,9 +85,68 @@ void main() {
     await as('ola').markRead(await inbox('ola'));
     expect((await inbox('ola')).where((e) => e.unread), isEmpty);
 
-    // Deleting the task takes its entries with it.
+    // Deleting the task takes its entries with it; Ola is told it is gone.
     await as('mama').deleteItem(described);
-    expect(await inbox('ola'), isEmpty);
+    expect((await inbox('ola')).single.change, InboxChange.deleted);
+  });
+
+  test('inbox: changes to my task by someone else (mock)', () async {
+    final store = MockStore(latency: Duration.zero);
+    MockTodoRepository as(String id) => MockTodoRepository(store, actorId: id);
+    Future<List<InboxEntry>> inbox(String id) => as(id).watchInbox().first;
+
+    final list = await as('mama').addList('Trip', color: 1);
+    var item = await as('ola').addItem(list.id, 'Passport', assigneeId: 'ola');
+    expect(await inbox('ola'), isEmpty); // own task, own change
+
+    Future<TodoItem> update(String actor, TodoItem next) async {
+      await as(actor).updateItem(item, next);
+      return item = next;
+    }
+
+    await update('mama', item.copyWith(done: true));
+    expect((await inbox('ola')).first.change, InboxChange.completed);
+    await update('mama', item.copyWith(done: false));
+    expect((await inbox('ola')).first.change, InboxChange.reopened);
+    await update('mama', item.copyWith(title: 'Passports'));
+    var first = (await inbox('ola')).first;
+    expect((first.change, first.kind), (InboxChange.edited, InboxKind.reply));
+    expect(first.title, 'Passports');
+
+    // No entry for the actor, nor for a change that does not count.
+    await update('ola', item.copyWith(title: 'Passport'));
+    await update('mama', item.copyWith(keepForever: true));
+    expect(await inbox('ola'), hasLength(3));
+    expect(await inbox('mama'), isEmpty);
+
+    // Taking the task away tells the previous assignee, who is told "edited".
+    await update('mama', item.copyWith(assigneeId: 'kuba'));
+    expect((await inbox('ola')).first.change, InboxChange.edited);
+    expect((await inbox('kuba')).single.kind, InboxKind.assigned);
+
+    // Deleting keeps an entry that opens the list.
+    await as('mama').deleteItem(item);
+    expect((await inbox('kuba')).single.change, InboxChange.deleted);
+    first = (await inbox('kuba')).single;
+    expect((first.itemId, first.listId), (null, list.id));
+    expect(await inbox('mama'), isEmpty);
+    expect(await inbox('ola'), isEmpty); // old ones went with the task
+  });
+
+  test('inbox: unknown change falls back to null', () {
+    final j = {
+      'id': 'a',
+      'kind': 'reply',
+      'list_id': 'l',
+      'title': 't',
+      'created_at': '2026-01-01T00:00:00Z',
+      'change': 'exploded',
+    };
+    expect(InboxEntry.fromJson(j).change, isNull);
+    expect(
+      InboxEntry.fromJson({...j, 'change': 'deleted'}).change,
+      InboxChange.deleted,
+    );
   });
 
   testWidgets('a mention renders as the member’s current name', (tester) async {

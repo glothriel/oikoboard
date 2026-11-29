@@ -14,7 +14,7 @@
 - `server/internal/app/inbox_test.go` — cases for each change, own change, unassigned, reassign, position-only, delete survival, rank when title and done change together.
 - `docs/architecture.md` — one clause in the "Mentions and the inbox" paragraph: changes to tasks assigned to you.
 
-## [ ] T2: App shows the change entries (real and mock)
+## [x] T2: App shows the change entries (real and mock)
 **Goal:** The inbox words the new entries and the mock backend produces them like the server.
 **Acceptance criteria:**
 - The inbox sheet shows "<name> completed / reopened / deleted / changed “<title>”" in en and pl (R6).

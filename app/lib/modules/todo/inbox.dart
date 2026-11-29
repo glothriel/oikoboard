@@ -125,10 +125,16 @@ class _InboxTile extends ConsumerWidget {
     final name = actor == null || actor.removed ? l.memberRemoved : actor.name;
     final text = entry.recurring
         ? l.todoInboxRecurring(entry.title)
-        : switch (entry.kind) {
-            InboxKind.mention => l.todoInboxMention(name, entry.title),
-            InboxKind.reply => l.todoInboxReply(name, entry.title),
-            InboxKind.assigned => l.todoInboxAssigned(name, entry.title),
+        : switch (entry.change) {
+            InboxChange.completed => l.todoInboxCompleted(name, entry.title),
+            InboxChange.reopened => l.todoInboxReopened(name, entry.title),
+            InboxChange.deleted => l.todoInboxDeleted(name, entry.title),
+            InboxChange.edited => l.todoInboxEdited(name, entry.title),
+            null => switch (entry.kind) {
+              InboxKind.mention => l.todoInboxMention(name, entry.title),
+              InboxKind.reply => l.todoInboxReply(name, entry.title),
+              InboxKind.assigned => l.todoInboxAssigned(name, entry.title),
+            },
           };
     final local = entry.createdAt.toLocal();
     final when = isSameDay(local, DateTime.now())
